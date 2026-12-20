@@ -54,22 +54,26 @@ export const socketHandler = async (io: Server) => {
 
       const room = rooms[roomCode];
 
-      room.currentTurnPlayer = room.players.find(
+      const currentTurnPlayer = room.players.find(
         (player) => player.isPlayerX === true
       );
+      if (!currentTurnPlayer) return;
 
-      // Send to both player in the room the first player turn
-      io.to(roomCode).emit(
-        SocketEvents.CURRENT_PLAYER_TURN,
-        room.currentTurnPlayer
-      );
+      room.currentTurnPlayer = currentTurnPlayer;
+
+      const gameData = {
+        board: room.board,
+        currentTurnPlayerId: currentTurnPlayer.id,
+      };
 
       io.to(room.players[0].id).emit(SocketEvents.PLAYER_DATA, {
+        ...gameData,
         you: room.players[0],
         enemy: room.players[1],
       });
 
       io.to(room.players[1].id).emit(SocketEvents.PLAYER_DATA, {
+        ...gameData,
         you: room.players[1],
         enemy: room.players[0],
       });

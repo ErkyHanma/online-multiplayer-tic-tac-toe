@@ -38,7 +38,6 @@ export enum SocketEvents {
 
   // Game Flow
   GAME_STARTED = "game-started",
-  CURRENT_PLAYER_TURN = "current-player-turn",
   PLAYER_DATA = "player-data",
   PLAYER_MOVE = "player-move",
   BOARD_UPDATE = "board-update",

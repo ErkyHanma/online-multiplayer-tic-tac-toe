@@ -13,8 +13,12 @@ import ThemeSwitcher from "./ThemeSwitcher";
 import { playSound } from "@/lib/utils";
 
 const OnlineBoard = ({ playersData }: OnlineBoardProps) => {
-  const [boardData, setBoardData] = useState<string[]>(Array(9).fill(null));
-  const [isYourTurn, setIsYourTurn] = useState(false);
+  const [boardData, setBoardData] = useState<(string | null)[]>(
+    () => playersData.board,
+  );
+  const [isYourTurn, setIsYourTurn] = useState(
+    () => playersData.currentTurnPlayerId === playersData.you.id,
+  );
   const [winner, setWinner] = useState<string | null>(null);
   const location = useLocation();
   const navigate = useNavigate();
@@ -22,22 +26,13 @@ const OnlineBoard = ({ playersData }: OnlineBoardProps) => {
   const roomCode = location.pathname.split("/")[2];
 
   useEffect(() => {
-    const handleCurrentPlayerTurn = ({ id }: { id: string }) => {
-      if (id == playersData?.you.id) {
-        setIsYourTurn(true);
-      }
-    };
-
     const handleBoardUpdate = ({
       newBoard,
       nextPlayer,
       winner,
     }: boardUpdated) => {
       setBoardData(newBoard);
-
-      if (nextPlayer.id === playersData?.you.id) {
-        setIsYourTurn(true);
-      }
+      setIsYourTurn(nextPlayer.id === playersData?.you.id);
 
       if (winner) {
         setWinner(winner);
@@ -85,14 +80,12 @@ const OnlineBoard = ({ playersData }: OnlineBoardProps) => {
       }, 5000);
     };
 
-    socket.on("current-player-turn", handleCurrentPlayerTurn);
     socket.on("board-update", handleBoardUpdate);
     socket.on("play-again-request", handlePlayAgainRequest);
     socket.on("play-again", handlePlayAgain);
     socket.on("player-disconnect", handlePlayerDiscconect);
 
     return () => {
-      socket.off("current-player-turn", handleCurrentPlayerTurn);
       socket.off("board-update", handleBoardUpdate);
       socket.off("play-again-request", handlePlayAgainRequest);
       socket.off("play-again", handlePlayAgain);

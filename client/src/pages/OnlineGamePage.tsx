@@ -1,6 +1,6 @@
 import OnlineBoard from "@/components/OnlineBoard";
 import { socket } from "@/socket";
-import { playersProps } from "@/lib/types";
+import { initialGameProps } from "@/lib/types";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useSocket } from "@/context/useSocket";
@@ -9,7 +9,7 @@ const OnlineGamePage = () => {
   const location = useLocation();
   const navigate = useNavigate();
 
-  const [playersData, setPlayersData] = useState<playersProps | null>(null);
+  const [playersData, setPlayersData] = useState<initialGameProps | null>(null);
   const { isConnected } = useSocket();
 
   if (!isConnected) {
@@ -22,7 +22,7 @@ const OnlineGamePage = () => {
       playerId: socket.id,
     });
 
-    socket.on("player-data", (values: playersProps) => {
+    socket.on("player-data", (values: initialGameProps) => {
       setPlayersData(values);
     });
 
