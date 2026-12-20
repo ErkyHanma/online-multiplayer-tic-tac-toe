@@ -126,32 +126,39 @@ export const socketHandler = async (io: Server) => {
       console.log(`${name} joined room ${roomCode}`);
     });
 
-    // Refactor
     socket.on(SocketEvents.GAME_STARTED, ({ roomCode }) => {
-      if (!rooms[roomCode]) return;
-
       const room = rooms[roomCode];
+      if (!room) return;
 
-      const currentTurnPlayer = room.players.find(
-        (player) => player.isPlayerX === true
+      const isPlayerInRoom = room.players.some(
+        (player) => player.id === socket.id
       );
-      if (!currentTurnPlayer) return;
+      if (!isPlayerInRoom) return;
+
+      if (room.players.length !== 2) return;
+
+      const [playerX, playerO] = room.players;
+      if (!playerX || !playerO) return;
+
+      const hasGameStarted =
+        room.currentTurnPlayer !== null || room.winner !== null;
+      if (hasGameStarted) return;
 
       room.winner = null;
-      startTurn(roomCode, currentTurnPlayer);
+      startTurn(roomCode, playerX);
 
       const gameData = getGameState(room);
 
-      io.to(room.players[0].id).emit(SocketEvents.PLAYER_DATA, {
+      io.to(playerX.id).emit(SocketEvents.PLAYER_DATA, {
         ...gameData,
-        you: room.players[0],
-        enemy: room.players[1],
+        you: playerX,
+        enemy: playerO,
       });
 
-      io.to(room.players[1].id).emit(SocketEvents.PLAYER_DATA, {
+      io.to(playerO.id).emit(SocketEvents.PLAYER_DATA, {
         ...gameData,
-        you: room.players[1],
-        enemy: room.players[0],
+        you: playerO,
+        enemy: playerX,
       });
     });
 
