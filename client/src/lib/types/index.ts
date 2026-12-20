@@ -20,17 +20,15 @@ export type playersProps = {
   };
 };
 
-export type initialGameProps = playersProps & {
+export type GameState = {
   board: (string | null)[];
-  currentTurnPlayerId: string;
+  currentTurnPlayerId: string | null;
+  winner: string | null;
+  turnTimeLeftMs: number | null;
 };
+
+export type initialGameProps = playersProps & GameState;
 
 export type OnlineBoardProps = {
   playersData: initialGameProps;
-};
-
-export type boardUpdated = {
-  newBoard: (string | null)[];
-  nextPlayer: playerProps;
-  winner: string | undefined;
 };

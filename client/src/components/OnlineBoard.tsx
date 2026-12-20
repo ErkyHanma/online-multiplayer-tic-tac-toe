@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { socket } from "@/socket";
 import { useLocation, useNavigate } from "react-router";
 import Chat from "./Chat";
-import { boardUpdated, OnlineBoardProps, playerProps } from "@/lib/types";
+import { GameState, OnlineBoardProps, playerProps } from "@/lib/types";
 import GameOptions from "./GameOptions";
 import Counter from "./Counter";
 import { useToast } from "@/hooks/use-toast";
@@ -19,25 +19,34 @@ const OnlineBoard = ({ playersData }: OnlineBoardProps) => {
   const [isYourTurn, setIsYourTurn] = useState(
     () => playersData.currentTurnPlayerId === playersData.you.id,
   );
-  const [winner, setWinner] = useState<string | null>(null);
+  const [winner, setWinner] = useState<string | null>(
+    () => playersData.winner,
+  );
+  const [turnDeadline, setTurnDeadline] = useState<number | null>(() =>
+    playersData.turnTimeLeftMs === null
+      ? null
+      : Date.now() + playersData.turnTimeLeftMs,
+  );
+  const [isMovePending, setIsMovePending] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   const { toast, dismiss } = useToast();
   const roomCode = location.pathname.split("/")[2];
 
   useEffect(() => {
-    const handleBoardUpdate = ({
-      newBoard,
-      nextPlayer,
+    const applyGameState = ({
+      board,
+      currentTurnPlayerId,
       winner,
-    }: boardUpdated) => {
-      setBoardData(newBoard);
-      setIsYourTurn(nextPlayer.id === playersData?.you.id);
-
-      if (winner) {
-        setWinner(winner);
-        setIsYourTurn(false);
-      }
+      turnTimeLeftMs,
+    }: GameState) => {
+      setBoardData(board);
+      setIsYourTurn(currentTurnPlayerId === playersData.you.id);
+      setWinner(winner);
+      setTurnDeadline(
+        turnTimeLeftMs === null ? null : Date.now() + turnTimeLeftMs,
+      );
+      setIsMovePending(false);
     };
 
     const handlePlayAgainRequest = (player: playerProps) => {
@@ -57,18 +66,6 @@ const OnlineBoard = ({ playersData }: OnlineBoardProps) => {
       });
     };
 
-    const handlePlayAgain = (player: playerProps) => {
-      // Reset game
-      setBoardData(Array(9).fill(null));
-      setWinner(null);
-
-      if (player.id == playersData?.you.id) {
-        setIsYourTurn(true);
-      } else {
-        setIsYourTurn(false);
-      }
-    };
-
     const handlePlayerDiscconect = (value: playerProps) => {
       toast({
         title: `Player ${value.name} left the room`,
@@ -80,34 +77,31 @@ const OnlineBoard = ({ playersData }: OnlineBoardProps) => {
       }, 5000);
     };
 
-    socket.on("board-update", handleBoardUpdate);
+    socket.on("board-update", applyGameState);
     socket.on("play-again-request", handlePlayAgainRequest);
-    socket.on("play-again", handlePlayAgain);
+    socket.on("play-again", applyGameState);
     socket.on("player-disconnect", handlePlayerDiscconect);
 
     return () => {
-      socket.off("board-update", handleBoardUpdate);
+      socket.off("board-update", applyGameState);
       socket.off("play-again-request", handlePlayAgainRequest);
-      socket.off("play-again", handlePlayAgain);
+      socket.off("play-again", applyGameState);
       socket.off("player-disconnect", handlePlayerDiscconect);
     };
   }, [playersData, roomCode, navigate, toast, dismiss]);
 
   const handleClick = (index: number) => {
-    const newBoard = [...boardData];
+    const canPlaceMark =
+      boardData[index] === null && isYourTurn && !winner && !isMovePending;
 
-    if (newBoard[index] !== null || !isYourTurn || winner) return;
+    if (!canPlaceMark) return;
+
     playSound(playAudio);
-
-    newBoard[index] = playersData?.you.isPlayerX ? X_PLAYER : O_PLAYER;
-    setIsYourTurn((prev) => !prev);
-
-    setBoardData(newBoard);
+    setIsMovePending(true);
 
     socket.emit("player-move", {
-      board: newBoard,
       roomCode: roomCode,
-      playerId: playersData?.you.id,
+      index: index,
     });
   };
 
@@ -128,7 +122,7 @@ const OnlineBoard = ({ playersData }: OnlineBoardProps) => {
           </p>
 
           {!winner ? (
-            <Counter isYourTurn={isYourTurn} setIsYourTurn={setIsYourTurn} />
+            <Counter turnDeadline={turnDeadline} />
           ) : (
             <PlayAgainBtn roomCode={roomCode} playersData={playersData} />
           )}
@@ -144,7 +138,7 @@ const OnlineBoard = ({ playersData }: OnlineBoardProps) => {
               <Square
                 key={idx}
                 value={item}
-                isYourTurn={isYourTurn}
+                isYourTurn={isYourTurn && !isMovePending}
                 OnClick={() => handleClick(idx)}
               />
             ))}
