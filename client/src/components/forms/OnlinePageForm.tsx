@@ -44,20 +44,22 @@ const OnlinePageForm = () => {
       }, 1000);
     };
 
-    socket.on("error", ({ message }) => {
+    const handleError = ({ message }: { message: string }) => {
       toast({
         title: "Error:",
         description: message,
         variant: "destructive",
       });
-    });
+    };
 
+    socket.on("error", handleError);
     socket.on("join-room", handleJoin);
 
     return () => {
+      socket.off("error", handleError);
       socket.off("join-room", handleJoin);
     };
-  }, [navigate]);
+  }, [navigate, toast]);
 
   return (
     <Form {...form}>
