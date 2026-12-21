@@ -1,10 +1,84 @@
 import type { Socket, Server } from "socket.io";
-import determineWinner from "./utils/index.js";
-import { SocketEvents, type Board, type Rooms } from "./utils/types.js";
+import determineWinner, {
+  O_PLAYER,
+  TURN_DURATION_MS,
+  X_PLAYER,
+} from "./utils/index.js";
+import {
+  SocketEvents,
+  type Board,
+  type GameState,
+  type Player,
+  type RoomData,
+  type Rooms,
+} from "./utils/types.js";
 
 const rooms: Rooms = {};
 
 export const socketHandler = async (io: Server) => {
+  function clearTurnTimer(room: RoomData) {
+    if (!room.turnTimer) return;
+
+    clearTimeout(room.turnTimer);
+    room.turnTimer = null;
+  }
+
+  function getGameState(room: RoomData): GameState {
+    return {
+      board: room.board,
+      currentTurnPlayerId: room.currentTurnPlayer?.id ?? null,
+      winner: room.winner,
+      turnTimeLeftMs:
+        room.turnDeadline === null
+          ? null
+          : Math.max(0, room.turnDeadline - Date.now()),
+    };
+  }
+
+  function sendGameState(socket: Socket, room: RoomData) {
+    socket.emit(SocketEvents.BOARD_UPDATE, getGameState(room));
+  }
+
+  function broadcastGameState(roomCode: string) {
+    const room = rooms[roomCode];
+    if (!room) return;
+
+    io.to(roomCode).emit(SocketEvents.BOARD_UPDATE, getGameState(room));
+  }
+
+  function handleTurnTimeout(roomCode: string, expectedPlayerId: string) {
+    const room = rooms[roomCode];
+    if (!room || room.winner !== null) return;
+    if (room.currentTurnPlayer?.id !== expectedPlayerId) return;
+
+    const nextPlayer = room.players.find(
+      (player) => player.id !== expectedPlayerId
+    );
+
+    if (!nextPlayer) {
+      clearTurnTimer(room);
+      room.currentTurnPlayer = null;
+      room.turnDeadline = null;
+      return;
+    }
+
+    startTurn(roomCode, nextPlayer);
+    broadcastGameState(roomCode);
+  }
+
+  function startTurn(roomCode: string, player: Player) {
+    const room = rooms[roomCode];
+    if (!room) return;
+
+    clearTurnTimer(room);
+    room.currentTurnPlayer = player;
+    room.turnDeadline = Date.now() + TURN_DURATION_MS;
+    room.turnTimer = setTimeout(
+      () => handleTurnTimeout(roomCode, player.id),
+      TURN_DURATION_MS
+    );
+  }
+
   io.on("connection", (socket) => {
     console.log(`New connection: ${socket.id}`);
 
@@ -14,6 +88,10 @@ export const socketHandler = async (io: Server) => {
       rooms[roomCode] = {
         players: [{ name: name, id: socket.id, isPlayerX: true }],
         board: Array(9).fill(null) as Board,
+        currentTurnPlayer: null,
+        winner: null,
+        turnDeadline: null,
+        turnTimer: null,
       };
 
       socket.join(roomCode);
@@ -48,80 +126,119 @@ export const socketHandler = async (io: Server) => {
       console.log(`${name} joined room ${roomCode}`);
     });
 
-    // Refactor
     socket.on(SocketEvents.GAME_STARTED, ({ roomCode }) => {
-      if (!rooms[roomCode]) return;
-
       const room = rooms[roomCode];
+      if (!room) return;
 
-      const currentTurnPlayer = room.players.find(
-        (player) => player.isPlayerX === true
+      const isPlayerInRoom = room.players.some(
+        (player) => player.id === socket.id
       );
-      if (!currentTurnPlayer) return;
+      if (!isPlayerInRoom) return;
 
-      room.currentTurnPlayer = currentTurnPlayer;
+      if (room.players.length !== 2) return;
 
-      const gameData = {
-        board: room.board,
-        currentTurnPlayerId: currentTurnPlayer.id,
-      };
+      const [playerX, playerO] = room.players;
+      if (!playerX || !playerO) return;
 
-      io.to(room.players[0].id).emit(SocketEvents.PLAYER_DATA, {
+      const hasGameStarted =
+        room.currentTurnPlayer !== null || room.winner !== null;
+      if (hasGameStarted) return;
+
+      room.winner = null;
+      startTurn(roomCode, playerX);
+
+      const gameData = getGameState(room);
+
+      io.to(playerX.id).emit(SocketEvents.PLAYER_DATA, {
         ...gameData,
-        you: room.players[0],
-        enemy: room.players[1],
+        you: playerX,
+        enemy: playerO,
       });
 
-      io.to(room.players[1].id).emit(SocketEvents.PLAYER_DATA, {
+      io.to(playerO.id).emit(SocketEvents.PLAYER_DATA, {
         ...gameData,
-        you: room.players[1],
-        enemy: room.players[0],
+        you: playerO,
+        enemy: playerX,
       });
     });
 
-    socket.on(SocketEvents.PLAYER_MOVE, ({ board, roomCode, playerId }) => {
-      if (!rooms[roomCode]) return;
-
+    socket.on(SocketEvents.PLAYER_MOVE, ({ roomCode, index }) => {
       const room = rooms[roomCode];
+      if (!room) return;
 
-      // Update board
-      room.board = board;
+      const player = room.players.find((player) => player.id === socket.id);
+      if (!player) return;
+
+      const isPlayersTurn = room.currentTurnPlayer?.id === socket.id;
+      const isValidCell =
+        Number.isInteger(index) &&
+        index >= 0 &&
+        index < room.board.length &&
+        room.board[index] === null;
+      const isMoveAllowed =
+        room.players.length === 2 &&
+        room.winner === null &&
+        isPlayersTurn &&
+        isValidCell;
+
+      if (!isMoveAllowed) {
+        sendGameState(socket, room);
+        return;
+      }
+
+      const newBoard = [...room.board] as Board;
+      newBoard[index] = player.isPlayerX ? X_PLAYER : O_PLAYER;
+      room.board = newBoard;
 
       const winner = determineWinner(room.board);
 
-      const nextPlayer = room.players.find((player) => player.id !== playerId);
+      if (winner) {
+        room.winner = winner;
+        room.currentTurnPlayer = null;
+        room.turnDeadline = null;
+        clearTurnTimer(room);
+      } else {
+        const nextPlayer = room.players.find(
+          (player) => player.id !== socket.id
+        );
+        if (!nextPlayer) {
+          sendGameState(socket, room);
+          return;
+        }
 
-      io.to(roomCode).emit(SocketEvents.BOARD_UPDATE, {
-        newBoard: room.board,
-        nextPlayer: nextPlayer,
-        winner: winner,
-      });
+        startTurn(roomCode, nextPlayer);
+      }
+
+      broadcastGameState(roomCode);
     });
 
-    socket.on(SocketEvents.PLAY_AGAIN_REQUEST, ({ playerData, roomCode }) => {
-      if (!rooms[roomCode]) return;
+    socket.on(SocketEvents.PLAY_AGAIN_REQUEST, ({ roomCode }) => {
+      const room = rooms[roomCode];
+      if (!room || room.winner === null) return;
 
-      socket.to(roomCode).emit(SocketEvents.PLAY_AGAIN_REQUEST, playerData);
+      const player = room.players.find((player) => player.id === socket.id);
+      if (!player) return;
+
+      socket.to(roomCode).emit(SocketEvents.PLAY_AGAIN_REQUEST, player);
     });
 
     socket.on(SocketEvents.PLAY_AGAIN, (roomCode) => {
-      if (!rooms[roomCode]) return;
-
       const room = rooms[roomCode];
+      if (!room) return;
 
-      // Reset game data
-      if (room.currentTurnPlayer) {
-        room.currentTurnPlayer.isPlayerX = false;
-      }
+      const player = room.players.find((player) => player.id === socket.id);
+      if (!player) return;
+      if (room.winner === null || room.players.length < 2) return;
 
       room.board = Array(9).fill(null) as Board;
+      room.winner = null;
 
-      // Randomly choose the player's turn.
-      room.currentTurnPlayer =
+      // Randomly choose who moves first. Player symbols stay the same.
+      const startingPlayer =
         room.players[Math.floor(Math.random() * room.players.length)];
-      room.currentTurnPlayer.isPlayerX = true;
+      startTurn(roomCode, startingPlayer);
 
-      io.to(roomCode).emit(SocketEvents.PLAY_AGAIN, room.currentTurnPlayer);
+      io.to(roomCode).emit(SocketEvents.PLAY_AGAIN, getGameState(room));
     });
 
     // Handle user messages
@@ -147,6 +264,9 @@ export const socketHandler = async (io: Server) => {
 
       const player = room.players.find((player) => player.id === playerId);
       if (!player) return;
+
+      clearTurnTimer(room);
+      room.turnDeadline = null;
 
       // Leave the player for the room
       await socket.leave(roomCode);

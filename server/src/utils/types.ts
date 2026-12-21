@@ -16,10 +16,20 @@ export type Player = {
   isPlayerX: boolean;
 };
 
+export type GameState = {
+  board: Board;
+  currentTurnPlayerId: string | null;
+  winner: string | null;
+  turnTimeLeftMs: number | null;
+};
+
 export type RoomData = {
   players: Player[];
   board: Board;
-  currentTurnPlayer?: Player;
+  currentTurnPlayer: Player | null;
+  winner: string | null;
+  turnDeadline: number | null;
+  turnTimer: ReturnType<typeof setTimeout> | null;
 };
 
 export type Rooms = {

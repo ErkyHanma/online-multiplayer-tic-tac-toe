@@ -1,29 +1,32 @@
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
 
 type CounterProps = {
-  isYourTurn: boolean;
-  setIsYourTurn: React.Dispatch<React.SetStateAction<boolean>>;
+  turnDeadline: number | null;
 };
 
-const Counter = ({ isYourTurn, setIsYourTurn }: CounterProps) => {
-  const [count, setCount] = useState(20);
+const getRemainingSeconds = (turnDeadline: number | null) => {
+  if (turnDeadline === null) return 0;
+
+  return Math.max(0, Math.ceil((turnDeadline - Date.now()) / 1000));
+};
+
+const Counter = ({ turnDeadline }: CounterProps) => {
+  const [count, setCount] = useState(() =>
+    getRemainingSeconds(turnDeadline),
+  );
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      setCount((prevCount) => prevCount - 1);
-    }, 1000);
+    const updateCount = () => {
+      setCount(getRemainingSeconds(turnDeadline));
+    };
 
-    if (count === 0) {
-      setCount(20);
-      setIsYourTurn((prev) => !prev);
-    }
+    updateCount();
 
+    if (turnDeadline === null) return;
+
+    const timer = setInterval(updateCount, 250);
     return () => clearInterval(timer);
-  }, [count, setIsYourTurn]);
-
-  useEffect(() => {
-    setCount(20);
-  }, [isYourTurn]);
+  }, [turnDeadline]);
 
   return (
     <div>

@@ -1,5 +1,9 @@
 import type { Board } from "./types";
 
+export const X_PLAYER = "❌";
+export const O_PLAYER = "⚪";
+export const TURN_DURATION_MS = 20_000;
+
 const winningCombinations = [
   [0, 1, 2],
   [3, 4, 5],
