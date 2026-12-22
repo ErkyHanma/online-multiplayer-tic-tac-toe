@@ -1,6 +1,6 @@
 import { X_PLAYER, O_PLAYER, playAudio } from "@/constants";
 import Square from "./Square";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { socket } from "@/socket";
 import { useLocation, useNavigate } from "react-router";
 import Chat from "./Chat";
@@ -32,6 +32,17 @@ const OnlineBoard = ({ playersData }: OnlineBoardProps) => {
   const navigate = useNavigate();
   const { toast, dismiss } = useToast();
   const roomCode = location.pathname.split("/")[2];
+  const playAgainToastIdRef = useRef<string | null>(null);
+  const dismissToastRef = useRef(dismiss);
+  dismissToastRef.current = dismiss;
+
+  useEffect(() => {
+    return () => {
+      if (playAgainToastIdRef.current === null) return;
+      dismissToastRef.current(playAgainToastIdRef.current);
+      playAgainToastIdRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     const applyGameState = ({
@@ -50,13 +61,15 @@ const OnlineBoard = ({ playersData }: OnlineBoardProps) => {
     };
 
     const handlePlayAgainRequest = (player: playerProps) => {
-      toast({
+      const { id } = toast({
         title: `${player.name} wants to play again?`,
+        duration: Infinity,
         description: (
           <button
             onClick={() => {
               socket.emit("play-again", roomCode);
-              dismiss();
+              dismiss(id);
+              playAgainToastIdRef.current = null;
             }}
             className="rounded-lg border bg-gray-900 p-1 px-3 font-semibold hover:bg-gray-800"
           >
@@ -64,9 +77,23 @@ const OnlineBoard = ({ playersData }: OnlineBoardProps) => {
           </button>
         ),
       });
+      playAgainToastIdRef.current = id;
+    };
+
+    const handlePlayAgain = (gameState: GameState) => {
+      if (playAgainToastIdRef.current !== null) {
+        dismiss(playAgainToastIdRef.current);
+        playAgainToastIdRef.current = null;
+      }
+      applyGameState(gameState);
     };
 
     const handlePlayerDiscconect = (value: playerProps) => {
+      if (playAgainToastIdRef.current !== null) {
+        dismiss(playAgainToastIdRef.current);
+        playAgainToastIdRef.current = null;
+      }
+
       toast({
         title: `Player ${value.name} left the room`,
         description: `Returning to the lobby ...`,
@@ -79,13 +106,13 @@ const OnlineBoard = ({ playersData }: OnlineBoardProps) => {
 
     socket.on("board-update", applyGameState);
     socket.on("play-again-request", handlePlayAgainRequest);
-    socket.on("play-again", applyGameState);
+    socket.on("play-again", handlePlayAgain);
     socket.on("player-disconnect", handlePlayerDiscconect);
 
     return () => {
       socket.off("board-update", applyGameState);
       socket.off("play-again-request", handlePlayAgainRequest);
-      socket.off("play-again", applyGameState);
+      socket.off("play-again", handlePlayAgain);
       socket.off("player-disconnect", handlePlayerDiscconect);
     };
   }, [playersData, roomCode, navigate, toast, dismiss]);
