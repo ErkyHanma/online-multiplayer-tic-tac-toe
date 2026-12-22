@@ -23,6 +23,7 @@ const Chat = ({ roomCode, playerData }: ChatProps) => {
   >([]);
 
   const viewportRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const handleEvent = ({
@@ -79,9 +80,18 @@ const Chat = ({ roomCode, playerData }: ChatProps) => {
     setMessage("");
   };
 
+  const handleFormClick = (event: React.MouseEvent<HTMLFormElement>) => {
+    if (event.target instanceof Element && event.target.closest("input, button")) {
+      return;
+    }
+
+    inputRef.current?.focus();
+  };
+
   return (
     <form
       onSubmit={handleSubmit}
+      onClick={handleFormClick}
       className="relative flex w-full flex-col justify-center rounded-md border-2 border-gray-900 md:max-w-[400px]"
     >
       <ScrollArea className="h-[300px] w-full rounded-xl">
@@ -105,6 +115,7 @@ const Chat = ({ roomCode, playerData }: ChatProps) => {
 
       <div className="flex gap-2 p-2">
         <Input
+          ref={inputRef}
           placeholder="Type your message..."
           className="w-full border-2 border-gray-900 bg-inherit dark:focus-within:text-white"
           type="text"

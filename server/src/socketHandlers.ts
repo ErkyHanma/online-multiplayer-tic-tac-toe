@@ -142,10 +142,11 @@ export const socketHandler = async (io: Server) => {
 
       const hasGameStarted =
         room.currentTurnPlayer !== null || room.winner !== null;
-      if (hasGameStarted) return;
 
-      room.winner = null;
-      startTurn(roomCode, playerX);
+      if (!hasGameStarted) {
+        room.winner = null;
+        startTurn(roomCode, playerX);
+      }
 
       const gameData = getGameState(room);
 
